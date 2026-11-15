@@ -11,6 +11,8 @@ import {
 } from './store';
 import { Category, Item, ItemData, LinkItem, Priority, Status } from './types';
 import { closeOverlay, iconEl, openOverlay, showToast, textEl } from './ui';
+import { announceRankUp, renderRankCard } from './wakuwaku';
+import { XP_HINT, computeRank } from './hoshii-waku';
 import { initClickTracking, track } from './analytics';
 import { initTextareas, InlineEditController, makeInlineEditable } from './memo-ui';
 
@@ -372,9 +374,19 @@ function renderSummary(listCount: number): void {
   summaryEl.title = '値段を入力していないものは合計に含みません';
 }
 
+// ランク（称号）。物の記録が読み込まれてから判定する（render() の冒頭で保証）
+function renderRank(): void {
+  const box = document.getElementById('rank-box');
+  if (!box || !currentUser) return;
+  const r = computeRank(items);
+  renderRankCard(box, r, XP_HINT);
+  announceRankUp(`hoshii-rank-${currentUser.uid}`, r, true, `Lv.${r.level} になりました。ほしいを見つめる目が、育っています。`);
+}
+
 function render(): void {
   if (!itemsLoaded) return;
   loadingEl.classList.add('hidden');
+  renderRank();
   renderStatusBar();
   renderCategoryBar();
 
@@ -1079,6 +1091,7 @@ function endSession(): void {
   items = [];
   categories = [];
   itemsLoaded = false;
+  document.getElementById('rank-box')?.classList.add('hidden');
   itemList.textContent = '';
   loadingEl.classList.remove('hidden');
   loadingEl.textContent = '読み込み中…';

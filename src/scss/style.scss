@@ -3,6 +3,15 @@
 @import 'base';
 @import 'app';
 @import 'memo';
+@import 'wakuwaku';
+
+:root {
+  --waku-accent: #4f46e5;
+}
+
+.waku-rank {
+  margin-bottom: 16px;
+}
 :root {
   --memo-accent: #4f46e5;
 }
