@@ -7,12 +7,13 @@ import { SAMPLE_ITEMS } from './samples';
 import {
   createCategory, createItem, deleteCategory, deleteItem, ensureDefaultCategories, loadPhotos,
   MAX_CATEGORIES, MAX_LINKS, MAX_MEMO, MAX_PHOTOS, MAX_PRICE, MAX_REASON, renameCategory,
-  safeUrl, subscribeCategories, subscribeItems, updateItem, updateQuick, updateText,
+  safeUrl, subscribeCategories, subscribeItems, updateItem, markAsked, updateQuick, updateText,
 } from './store';
 import { Category, Item, ItemData, LinkItem, Priority, Status } from './types';
 import { closeOverlay, iconEl, openOverlay, showToast, textEl } from './ui';
 import { announceRankUp, renderRankCard } from './wakuwaku';
 import { XP_HINT, computeRank } from './hoshii-waku';
+import { RecallAnswer, SNOOZE_DAYS, markAnswered, todaysRecall } from './recall';
 import { initClickTracking, track } from './analytics';
 import { initTextareas, InlineEditController, makeInlineEditable } from './memo-ui';
 
@@ -383,10 +384,126 @@ function renderRank(): void {
   announceRankUp(`hoshii-rank-${currentUser.uid}`, r, true, `Lv.${r.level} になりました。ほしいを見つめる目が、育っています。`);
 }
 
+// 「そういえば、これまだ欲しい？」。答えた直後だけ結果（と取り消し）を出す
+let recallResult: { id: string; text: string; undoStatus: Status | null } | null = null;
+let recallBusy = false;
+
+function recallButton(label: string, track_: string, className: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `btn btn--sm ${className}`;
+  b.textContent = label;
+  b.dataset.track = track_;
+  b.disabled = recallBusy;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function renderRecall(): void {
+  const box = document.getElementById('recall-box');
+  if (!box || !currentUser) return;
+  box.replaceChildren();
+
+  if (recallResult) {
+    box.classList.remove('hidden');
+    box.append(textEl('p', 'recall__result', recallResult.text));
+    if (recallResult.undoStatus) {
+      box.append(recallButton('元に戻す', 'recall_undo', 'btn--ghost', () => void undoRecall()));
+    }
+    return;
+  }
+
+  const item = todaysRecall(currentUser.uid, todayStr(), items, (i) => daysSince(wantedDate(i)));
+  box.classList.toggle('hidden', !item);
+  if (!item) return;
+
+  box.append(textEl('h2', 'recall__title', 'そういえば、これまだ欲しい？'));
+
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'recall__item';
+  open.dataset.track = 'recall_open';
+  open.setAttribute('aria-label', `${item.name}の詳細を開く`);
+  open.addEventListener('click', () => openDetail(item.id));
+  if (item.thumb) {
+    const img = document.createElement('img');
+    img.src = item.thumb;
+    img.alt = '';
+    img.className = 'recall__thumb';
+    open.append(img);
+  }
+  const text = document.createElement('span');
+  text.className = 'recall__text';
+  text.append(textEl('span', 'recall__name', item.name));
+  const meta = [ageText(item), item.price !== null ? formatYen(item.price) : ''].filter(Boolean).join(' ・ ');
+  text.append(textEl('span', 'recall__meta', meta));
+  if (item.reason.trim()) text.append(textEl('span', 'recall__reason', `あのときの理由：${item.reason.trim()}`));
+  open.append(text);
+  box.append(open);
+
+  const actions = document.createElement('div');
+  actions.className = 'recall__actions';
+  actions.append(
+    recallButton('まだ欲しい', 'recall_keep', 'btn--primary', () => void answerRecall(item.id, 'keep')),
+    recallButton('もういい', 'recall_drop', 'btn--ghost', () => void answerRecall(item.id, 'drop')),
+    recallButton('今日はスルー', 'recall_skip', 'btn--ghost', () => void answerRecall(item.id, 'skip')),
+  );
+  box.append(actions);
+}
+
+async function answerRecall(id: string, answer: RecallAnswer): Promise<void> {
+  const item = findItem(id);
+  if (!currentUser || !item || recallBusy) return;
+  const uid = currentUser.uid;
+  const before = item.status;
+  recallBusy = true;
+  // 保存中の再描画で別の物が出ないように、先に「今日は回答済み」にする
+  markAnswered(uid, todayStr(), id, true);
+  recallResult = { id, text: '保存しています…', undoStatus: null };
+  renderRecall();
+  try {
+    if (answer === 'keep') await markAsked(uid, id);
+    if (answer === 'drop') await updateQuick(uid, id, { status: 'dropped' });
+    recallResult =
+      answer === 'keep'
+        ? { id, text: `まだ欲しいんですね。次は${SNOOZE_DAYS}日以上たってから聞きます。`, undoStatus: null }
+        : answer === 'drop'
+          ? { id, text: '「やめた」に移しました。手放せましたね。', undoStatus: before }
+          : { id, text: 'わかりました。また今度聞きます。', undoStatus: null };
+    track('recall_answer', { answer });
+  } catch {
+    markAnswered(uid, todayStr(), id, false);
+    recallResult = null;
+    showToast('保存に失敗しました。通信環境を確認してください');
+  } finally {
+    recallBusy = false;
+    renderRecall();
+  }
+}
+
+async function undoRecall(): Promise<void> {
+  const result = recallResult;
+  if (!currentUser || !result?.undoStatus || recallBusy) return;
+  const uid = currentUser.uid;
+  recallBusy = true;
+  renderRecall();
+  try {
+    await updateQuick(uid, result.id, { status: result.undoStatus });
+    markAnswered(uid, todayStr(), result.id, false);
+    recallResult = null;
+  } catch {
+    showToast('元に戻せませんでした。通信環境を確認してください');
+  } finally {
+    recallBusy = false;
+    renderRecall();
+  }
+}
+
 function render(): void {
   if (!itemsLoaded) return;
   loadingEl.classList.add('hidden');
   renderRank();
+  renderRecall();
   renderStatusBar();
   renderCategoryBar();
 
@@ -1092,6 +1209,10 @@ function endSession(): void {
   categories = [];
   itemsLoaded = false;
   document.getElementById('rank-box')?.classList.add('hidden');
+  const recallBox = document.getElementById('recall-box');
+  recallBox?.classList.add('hidden');
+  recallBox?.replaceChildren();
+  recallResult = null;
   itemList.textContent = '';
   loadingEl.classList.remove('hidden');
   loadingEl.textContent = '読み込み中…';

@@ -116,6 +116,7 @@ export function subscribeItems(
         photoCount: typeof data.photoCount === 'number' ? Math.max(0, Math.min(MAX_PHOTOS, Math.floor(data.photoCount))) : 0,
         createdAt,
         updatedAt: msOrNull(data.updatedAt) ?? createdAt,
+        askedAt: msOrNull(data.askedAt) ?? 0,
       });
     });
     onData(list);
@@ -154,6 +155,11 @@ export function updateQuick(uid: string, id: string, patch: { status?: Status; p
   if (patch.status) data.status = safeStatus(patch.status);
   if (patch.priority) data.priority = safePriority(patch.priority);
   return updateDoc(itemDoc(uid, id), data);
+}
+
+/** 「まだ欲しい」と答えた日時を残す（並び順が変わらないよう updatedAt は触らない） */
+export function markAsked(uid: string, id: string): Promise<void> {
+  return updateDoc(itemDoc(uid, id), { askedAt: Date.now() });
 }
 
 /** 欲しい理由・メモだけをその場で保存する（詳細画面のタップ編集用） */

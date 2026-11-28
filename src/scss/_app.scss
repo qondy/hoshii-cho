@@ -1118,3 +1118,84 @@
   font-weight: 800;
   color: $color-primary-ink;
 }
+
+// そういえば、これまだ欲しい？
+.recall {
+  padding: $spacing-md;
+  margin-bottom: $spacing-md;
+  border: 2px solid rgba($color-primary, 0.3);
+
+  &__title {
+    font-size: $font-size-sm;
+    font-weight: 800;
+    color: $color-primary-ink;
+  }
+
+  &__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    text-align: left;
+    color: inherit;
+  }
+
+  &__thumb {
+    flex-shrink: 0;
+    width: 64px;
+    height: 64px;
+    border-radius: $radius-md;
+    object-fit: cover;
+  }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  &__name {
+    font-size: $font-size-lg;
+    font-weight: 800;
+    line-height: 1.5;
+  }
+
+  &__meta {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+
+  &__reason {
+    font-size: $font-size-sm;
+    line-height: 1.7;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
+    margin-top: 12px;
+  }
+
+  &__result {
+    font-size: $font-size-sm;
+    line-height: 1.7;
+  }
+
+  .btn {
+    min-height: 40px;
+  }
+
+  &__result + .btn {
+    margin-top: 10px;
+  }
+}

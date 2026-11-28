@@ -29,6 +29,7 @@ export interface Item extends ItemData {
   id: string;
   createdAt: number;
   updatedAt: number;
+  askedAt: number; // 「まだ欲しい？」に「まだ欲しい」と答えた日時（未回答は0）
 }
 
 export interface Category {
