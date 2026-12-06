@@ -1199,3 +1199,73 @@
     margin-top: 10px;
   }
 }
+
+// ===== 欲しい物の行方（状態ごとの帯グラフ） =====
+.fate {
+  margin-bottom: $spacing-md;
+  padding: $spacing-md;
+
+  &__title {
+    font-size: $font-size-base;
+    font-weight: 700;
+    margin-bottom: $spacing-sm;
+  }
+
+  &__bar {
+    display: flex;
+    height: 14px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: $color-surface-2;
+  }
+
+  &__seg {
+    flex-basis: 0;
+    min-width: 6px;
+    transition: flex-grow 0.4s ease;
+
+    &--want { background: $color-status-want; }
+    &--plan { background: $color-status-plan; }
+    &--bought { background: $color-status-bought; }
+    &--dropped { background: $color-status-dropped; }
+  }
+
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-xs $spacing-md;
+    margin-top: $spacing-sm;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+
+  &__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  &__item--want &__dot { background: $color-status-want; }
+  &__item--plan &__dot { background: $color-status-plan; }
+  &__item--bought &__dot { background: $color-status-bought; }
+  &__item--dropped &__dot { background: $color-status-dropped; }
+
+  &__note {
+    margin-top: $spacing-xs;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+
+    &:empty { display: none; }
+  }
+
+  &__saved {
+    font-weight: 700;
+    color: $color-status-bought;
+  }
+}
