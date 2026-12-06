@@ -375,6 +375,44 @@ function renderSummary(listCount: number): void {
   summaryEl.title = '値段を入力していないものは合計に含みません';
 }
 
+// 欲しい物の行方：状態ごとの件数を帯グラフで。「やめた」は買わずに済んだ額として見せる
+function renderFate(): void {
+  const box = $('fate-box');
+  box.classList.toggle('hidden', items.length === 0);
+  if (!items.length) return;
+  const bar = $('fate-bar');
+  const legend = $('fate-legend');
+  bar.textContent = '';
+  legend.textContent = '';
+  const labels: string[] = [];
+  STATUS_ORDER.forEach((st) => {
+    const count = items.filter((i) => i.status === st).length;
+    if (count > 0) {
+      const seg = document.createElement('span');
+      seg.className = `fate__seg fate__seg--${st}`;
+      seg.style.flexGrow = String(count);
+      bar.append(seg);
+    }
+    const li = document.createElement('li');
+    li.className = `fate__item fate__item--${st}`;
+    li.append(textEl('span', 'fate__dot', ''), `${STATUS_LABEL[st]} ${count}`);
+    legend.append(li);
+    labels.push(`${STATUS_LABEL[st]}${count}件`);
+  });
+  bar.setAttribute('aria-label', labels.join('、'));
+  const sum = (st: Status) => items.filter((i) => i.status === st).reduce((acc, i) => acc + (i.price ?? 0), 0);
+  const bought = sum('bought');
+  const dropped = sum('dropped');
+  const note = $('fate-note');
+  note.textContent = '';
+  if (bought > 0) note.append(`買った ${formatYen(bought)}`);
+  if (bought > 0 && dropped > 0) note.append(' ・ ');
+  if (dropped > 0) {
+    note.append('買わずに済んだ ');
+    note.append(textEl('span', 'fate__saved', formatYen(dropped)));
+  }
+}
+
 // ランク（称号）。物の記録が読み込まれてから判定する（render() の冒頭で保証）
 function renderRank(): void {
   const box = document.getElementById('rank-box');
@@ -504,6 +542,7 @@ function render(): void {
   loadingEl.classList.add('hidden');
   renderRank();
   renderRecall();
+  renderFate();
   renderStatusBar();
   renderCategoryBar();
 

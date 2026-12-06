@@ -69,6 +69,13 @@
     <main class="app-main">
       <div class="waku-rank hidden" id="rank-box"></div>
       <section class="recall card-surface hidden" id="recall-box" aria-label="まだ欲しいかの確認" aria-live="polite"></section>
+      <!-- 欲しい物の行方（状態ごとの割合） -->
+      <section class="fate card-surface hidden" id="fate-box" aria-labelledby="fate-title">
+        <h2 class="fate__title" id="fate-title">欲しい物の行方</h2>
+        <div class="fate__bar" id="fate-bar" role="img"></div>
+        <ul class="fate__legend" id="fate-legend"></ul>
+        <p class="fate__note" id="fate-note"></p>
+      </section>
       <!-- ツールバー -->
       <section class="toolbar card-surface">
         <div class="toolbar__row">
