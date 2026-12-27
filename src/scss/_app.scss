@@ -1269,3 +1269,119 @@
     color: $color-status-bought;
   }
 }
+
+// ===== 衝動買いストッパー（冷却期間） =====
+$color-cool: #0e7490;
+$color-cool-bg: #e0f4f8;
+
+.cool-setting {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+
+  &__label {
+    font-size: $font-size-xs;
+    font-weight: 700;
+    color: $color-cool;
+  }
+}
+
+.chip--cool {
+  background: $color-cool-bg;
+  color: $color-cool;
+}
+
+.status-seg__btn.is-cooling:not(.is-active) {
+  color: $color-cool;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.cool-banner {
+  margin-top: $spacing-sm;
+  padding: 8px 12px;
+  border-radius: $radius-md;
+  background: $color-cool-bg;
+  color: $color-cool;
+  font-size: $font-size-xs;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.cool {
+  max-width: 400px;
+  max-height: 85vh;
+  overflow-y: auto;
+
+  &__lead {
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+    line-height: 1.6;
+  }
+
+  &__item {
+    margin-top: $spacing-sm;
+    padding: 10px 12px;
+    border-radius: $radius-md;
+    background: $color-surface-2;
+  }
+
+  &__name {
+    font-weight: 800;
+    font-size: $font-size-base;
+    overflow-wrap: anywhere;
+  }
+
+  &__reason {
+    margin-top: 4px;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__ask {
+    margin-top: $spacing-md;
+    font-size: $font-size-sm;
+    font-weight: 700;
+  }
+
+  &__checks {
+    list-style: none;
+    margin: $spacing-sm 0 $spacing-lg;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  &__check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    font-size: $font-size-sm;
+    line-height: 1.5;
+    cursor: pointer;
+
+    input {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      margin-top: 1px;
+      accent-color: $color-cool;
+    }
+
+    &:has(input:checked) {
+      border-color: $color-cool;
+      background: $color-cool-bg;
+    }
+  }
+
+  &__actions {
+    flex-wrap: wrap;
+  }
+}

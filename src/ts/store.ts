@@ -1,9 +1,10 @@
 import {
-  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, getDoc, writeBatch,
+  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, getDoc, setDoc, writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { Category, Item, ItemData, LinkItem, Priority, Status } from './types';
 import { isSafeImageDataUrl, MAX_PHOTO_CHARS, MAX_THUMB_CHARS } from './image';
+import { safeCoolDays } from './cooling';
 
 export const MAX_NAME = 60;
 export const MAX_REASON = 500;
@@ -240,4 +241,25 @@ export async function deleteCategory(uid: string, id: string, itemIds: string[])
     await batch.commit();
   }
   await deleteDoc(doc(db, 'users', uid, 'categories', id));
+}
+
+// ============================================================
+// 設定（衝動買いストッパーの冷却日数）
+// ============================================================
+export interface Settings {
+  coolDays: number;
+}
+
+export function subscribeSettings(
+  uid: string,
+  onData: (s: Settings) => void,
+  onError: (err: Error) => void,
+): () => void {
+  return onSnapshot(metaDoc(uid), (snap) => {
+    onData({ coolDays: safeCoolDays(snap.exists() ? snap.data().coolDays : undefined) });
+  }, onError);
+}
+
+export function saveCoolDays(uid: string, days: number): Promise<void> {
+  return setDoc(metaDoc(uid), { coolDays: safeCoolDays(days) }, { merge: true });
 }
