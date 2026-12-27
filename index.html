@@ -103,6 +103,19 @@
             </select>
           </label>
         </div>
+        <div class="toolbar__row toolbar__row--sub">
+          <label class="cool-setting">
+            <span class="cool-setting__label">衝動買いストッパー</span>
+            <select id="select-cool" class="sort__select" aria-label="衝動買いストッパー（欲しいと思ってから買えるまでの冷却期間）">
+              <option value="0">なし</option>
+              <option value="1">1日寝かせる</option>
+              <option value="3">3日寝かせる</option>
+              <option value="7">7日寝かせる</option>
+              <option value="14">14日寝かせる</option>
+              <option value="30">30日寝かせる</option>
+            </select>
+          </label>
+        </div>
       </section>
 
       <div id="loading" class="empty-state">読み込み中…</div>
@@ -156,6 +169,7 @@
           <span class="quick__label">状態</span>
           <div class="status-seg" id="detail-status" role="group" aria-label="状態"></div>
         </div>
+        <p class="cool-banner hidden" id="detail-cool"></p>
         <div class="quick__row">
           <span class="quick__label">優先度</span>
           <div class="priority-seg" id="detail-priority" role="group" aria-label="優先度"></div>
@@ -322,6 +336,21 @@
       <div class="dialog__actions">
         <button id="btn-discard-cancel" class="btn btn--ghost">編集を続ける</button>
         <button id="btn-discard-ok" class="btn btn--danger">破棄する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 衝動買いストッパー：冷却中に買う前の問いかけ -->
+  <div id="cool-overlay" class="dialog-overlay">
+    <div class="dialog cool" role="dialog" aria-modal="true" aria-labelledby="cool-title">
+      <div class="dialog__title" id="cool-title">ちょっと待って、冷却中です</div>
+      <p class="cool__lead" id="cool-lead"></p>
+      <div class="cool__item" id="cool-item"></div>
+      <p class="cool__ask">進む前に、3つとも本当か確かめてください。</p>
+      <ul class="cool__checks" id="cool-checks"></ul>
+      <div class="dialog__actions cool__actions">
+        <button type="button" id="btn-cool-proceed" class="btn btn--ghost" disabled>それでも進む</button>
+        <button type="button" id="btn-cool-wait" class="btn btn--primary">冷却期間を待つ</button>
       </div>
     </div>
   </div>

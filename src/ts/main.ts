@@ -8,6 +8,7 @@ import {
   createCategory, createItem, deleteCategory, deleteItem, ensureDefaultCategories, loadPhotos,
   MAX_CATEGORIES, MAX_LINKS, MAX_MEMO, MAX_PHOTOS, MAX_PRICE, MAX_REASON, renameCategory,
   safeUrl, subscribeCategories, subscribeItems, updateItem, markAsked, updateQuick, updateText,
+  saveCoolDays, subscribeSettings,
 } from './store';
 import { Category, Item, ItemData, LinkItem, Priority, Status } from './types';
 import { closeOverlay, iconEl, openOverlay, showToast, textEl } from './ui';
@@ -16,6 +17,7 @@ import { XP_HINT, computeRank } from './hoshii-waku';
 import { RecallAnswer, SNOOZE_DAYS, markAnswered, todaysRecall } from './recall';
 import { initClickTracking, track } from './analytics';
 import { initTextareas, InlineEditController, makeInlineEditable } from './memo-ui';
+import { COOL_QUESTIONS, DEFAULT_COOL_DAYS, coolDaysLabel, coolState, needsPause, safeCoolDays } from './cooling';
 
 initClickTracking();
 
@@ -52,6 +54,8 @@ let categories: Category[] = [];
 let itemsLoaded = false;
 let unsubItems: (() => void) | null = null;
 let unsubCategories: (() => void) | null = null;
+let unsubSettings: (() => void) | null = null;
+let coolDays = DEFAULT_COOL_DAYS;
 
 let searchQuery = '';
 let selectedCategory = lsGet(CATEGORY_KEY) || ALL;
@@ -93,6 +97,7 @@ const statusBar = $('status-bar');
 const categoryBar = $('category-bar');
 const searchInput = $<HTMLInputElement>('input-search');
 const sortSelect = $<HTMLSelectElement>('select-sort');
+const coolSelect = $<HTMLSelectElement>('select-cool');
 
 const detailOverlay = $('detail-overlay');
 const editorOverlay = $('editor-overlay');
@@ -102,6 +107,7 @@ const categoryOverlay = $('category-overlay');
 const discardOverlay = $('discard-dialog-overlay');
 const confirmOverlay = $('confirm-dialog-overlay');
 const feedbackOverlay = $('feedback-modal-overlay');
+const coolOverlay = $('cool-overlay');
 
 const photoPicker = $('photo-picker');
 const photoAdd = $('photo-add');
@@ -348,6 +354,8 @@ function renderItemCard(item: Item): HTMLLIElement {
   const badges = document.createElement('div');
   badges.className = 'item-card__badges';
   badges.append(statusChip(item.status), starsEl(item.priority));
+  const cool = coolState(item, coolDays);
+  if (cool) badges.append(textEl('span', 'chip chip--cool', `冷却中 あと${cool.daysLeft}日`));
   body.append(badges);
   body.append(textEl('h3', 'item-card__name', item.name));
   const cat = categoryName(item.categoryId);
@@ -682,11 +690,18 @@ function renderDetail(): void {
   STATUS_ORDER.forEach((s) => {
     const sb = document.createElement('button');
     sb.type = 'button';
-    sb.className = `status-seg__btn status-seg__btn--${s}` + (item.status === s ? ' is-active' : '');
+    const gated = needsPause(item, s, coolDays);
+    sb.className = `status-seg__btn status-seg__btn--${s}` + (item.status === s ? ' is-active' : '') + (gated ? ' is-cooling' : '');
     sb.textContent = STATUS_LABEL[s];
     sb.setAttribute('aria-pressed', String(item.status === s));
     sb.addEventListener('click', () => {
-      if (item.status !== s) void setQuick(item.id, { status: s }, sb);
+      const current = findItem(item.id);
+      if (!current || current.status === s) return;
+      if (needsPause(current, s, coolDays)) {
+        openPause(current, s === 'bought' ? 'bought' : 'plan', () => void setQuick(current.id, { status: s }, sb));
+        return;
+      }
+      void setQuick(current.id, { status: s }, sb);
     });
     statusSeg.append(sb);
   });
@@ -703,6 +718,16 @@ function renderDetail(): void {
     });
     prioSeg.append(pb);
   });
+
+  const coolBox = $('detail-cool');
+  const cool = coolState(item, coolDays);
+  if (cool) {
+    coolBox.textContent = `冷却中：あと${cool.daysLeft}日（${formatShort(cool.until)}から買えます）。それまでは「買う予定」「買った」やお店のリンクの前に、確認の問いかけが入ります。`;
+    coolBox.classList.remove('hidden');
+  } else {
+    coolBox.textContent = '';
+    coolBox.classList.add('hidden');
+  }
 
   const dates: string[] = [];
   const wDays = daysSince(wantedDate(item));
@@ -724,6 +749,12 @@ function renderDetail(): void {
     a.href = mn.url; // 保存時・読込時に http/https のみに検証済み
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
+    a.addEventListener('click', (e) => {
+      const current = findItem(item.id);
+      if (!current || !coolState(current, coolDays)) return;
+      e.preventDefault();
+      openPause(current, 'link', () => window.open(mn.url, '_blank', 'noopener,noreferrer'));
+    });
     a.append(iconEl(svg(ICON_LINK, 18), 'manual-link__icon'), textEl('span', 'manual-link__label', mn.label));
     let host = '';
     try {
@@ -741,7 +772,92 @@ function renderDetail(): void {
 }
 
 // ============================================================
+// 衝動買いストッパー（冷却中の問いかけ）
+// ============================================================
+const EMPTY_ITEM: Item = {
+  id: '', name: '', categoryId: '', price: null, priority: 2, status: 'want', wantedAt: '', buyBy: '',
+  reason: '', memo: '', links: [], thumb: '', photoCount: 0, createdAt: 0, updatedAt: 0, askedAt: 0,
+};
+
+type PauseKind = 'plan' | 'bought' | 'link';
+const PAUSE_PROCEED_LABEL: Record<PauseKind, string> = {
+  plan: 'それでも買う予定にする',
+  bought: 'それでも「買った」にする',
+  link: 'それでもお店を開く',
+};
+let pauseProceed: (() => void) | null = null;
+let pauseLeft = 0;
+
+function openPause(item: Item, kind: PauseKind, proceed: () => void, fromEditor = false): void {
+  const cool = coolState(item, coolDays);
+  if (!cool) {
+    proceed();
+    return;
+  }
+  pauseProceed = proceed;
+  pauseLeft = cool.daysLeft;
+  const passed = Math.max(coolDays - cool.daysLeft, 0);
+  $('cool-lead').textContent =
+    `欲しいと思ってから${passed === 0 ? 'まだ今日' : `まだ${passed}日`}。あと${cool.daysLeft}日（${formatShort(cool.until)}）で冷却期間（${coolDaysLabel(coolDays)}）が明けます。`;
+
+  const box = $('cool-item');
+  box.textContent = '';
+  const head = item.price !== null ? `${item.name}（${formatYen(item.price)}）` : item.name;
+  box.append(textEl('p', 'cool__name', head));
+  const reason = item.reason.trim();
+  box.append(textEl('p', 'cool__reason', reason ? `あのときの理由：${reason}` : '欲しい理由はまだ書かれていません。'));
+
+  const list = $<HTMLUListElement>('cool-checks');
+  list.textContent = '';
+  const proceedBtn = $<HTMLButtonElement>('btn-cool-proceed');
+  proceedBtn.textContent = fromEditor ? 'それでも保存する' : PAUSE_PROCEED_LABEL[kind];
+  proceedBtn.disabled = true;
+  const boxes: HTMLInputElement[] = [];
+  COOL_QUESTIONS.forEach((q, i) => {
+    const li = document.createElement('li');
+    const label = document.createElement('label');
+    label.className = 'cool__check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = `cool-check-${i}`;
+    input.addEventListener('change', () => {
+      proceedBtn.disabled = !boxes.every((b) => b.checked);
+    });
+    boxes.push(input);
+    label.append(input, textEl('span', '', q));
+    li.append(label);
+    list.append(li);
+  });
+
+  track('cool_pause_open', { kind });
+  openOverlay(coolOverlay);
+  $<HTMLButtonElement>('btn-cool-wait').focus();
+}
+
+function waitPause(): void {
+  if (!coolOverlay.classList.contains('is-open')) return;
+  pauseProceed = null;
+  closeOverlay(coolOverlay);
+  track('cool_wait');
+  showToast(`えらい！あと${pauseLeft}日、寝かせておきましょう`);
+}
+
+function proceedPause(): void {
+  const action = pauseProceed;
+  pauseProceed = null;
+  closeOverlay(coolOverlay);
+  if (!action) return;
+  track('cool_proceed');
+  action();
+}
+
+function renderCoolSelect(): void {
+  coolSelect.value = String(coolDays);
+}
+
+// ============================================================
 // 登録・編集
+// ============================================================
 // ============================================================
 function fillCategorySelect(selected: string): void {
   categorySelect.textContent = '';
@@ -972,8 +1088,8 @@ function closeEditor(): void {
   editorPhotos = [];
 }
 
-async function saveEditor(e: Event): Promise<void> {
-  e.preventDefault();
+async function saveEditor(e: Event | null, skipPause = false): Promise<void> {
+  e?.preventDefault();
   if (editorBusy || !currentUser) return;
   const name = nameInput.value.trim();
   if (!name) {
@@ -995,6 +1111,21 @@ async function saveEditor(e: Event): Promise<void> {
   if (links.invalid) {
     showToast('URLは https:// から始まる形で入力してください');
     return;
+  }
+
+  // 衝動買いストッパー：冷却中に「買う予定」「買った」へ進めるときは問いかけを挟む
+  // （新しく「買った」で登録するのは、買った後の記録なので対象外）
+  const nextStatus = statusSelect.value as Status;
+  if (!skipPause) {
+    const before = findItem(editingId);
+    const base: Item = before
+      ? { ...before, wantedAt: wantedInput.value }
+      : { ...EMPTY_ITEM, name, status: 'want', wantedAt: wantedInput.value, createdAt: Date.now() };
+    const gate = before ? needsPause(base, nextStatus, coolDays) : nextStatus === 'plan' && needsPause(base, nextStatus, coolDays);
+    if (gate) {
+      openPause({ ...base, price, reason: reasonInput.value }, nextStatus === 'bought' ? 'bought' : 'plan', () => void saveEditor(null, true), true);
+      return;
+    }
   }
 
   editorBusy = true;
@@ -1228,6 +1359,11 @@ function startSession(user: User): void {
     render();
     if (categoryOverlay.classList.contains('is-open')) renderCategoryEditor();
   }, (err) => console.error(err));
+  unsubSettings = subscribeSettings(user.uid, (st) => {
+    coolDays = st.coolDays;
+    renderCoolSelect();
+    render();
+  }, (err) => console.error(err));
   unsubItems = subscribeItems(user.uid, (list) => {
     items = list;
     itemsLoaded = true;
@@ -1241,8 +1377,12 @@ function startSession(user: User): void {
 function endSession(): void {
   unsubItems?.();
   unsubCategories?.();
+  unsubSettings?.();
   unsubItems = null;
   unsubCategories = null;
+  unsubSettings = null;
+  coolDays = DEFAULT_COOL_DAYS;
+  pauseProceed = null;
   currentUser = null;
   items = [];
   categories = [];
@@ -1255,7 +1395,7 @@ function endSession(): void {
   itemList.textContent = '';
   loadingEl.classList.remove('hidden');
   loadingEl.textContent = '読み込み中…';
-  [detailOverlay, editorOverlay, cropOverlay, categoryOverlay, discardOverlay, confirmOverlay].forEach(closeOverlay);
+  [detailOverlay, editorOverlay, cropOverlay, categoryOverlay, discardOverlay, confirmOverlay, coolOverlay].forEach(closeOverlay);
   detailId = null;
   appEl.classList.add('hidden');
   loginScreen.classList.remove('hidden');
@@ -1304,6 +1444,27 @@ function bindEvents(): void {
     lsSet(STATUS_KEY, ALL);
     render();
   });
+
+  renderCoolSelect();
+  coolSelect.addEventListener('change', async () => {
+    if (!currentUser) return;
+    const next = safeCoolDays(Number(coolSelect.value));
+    const prev = coolDays;
+    coolDays = next;
+    render();
+    try {
+      await saveCoolDays(currentUser.uid, next);
+      track('cool_days_change', { days: next });
+      showToast(next === 0 ? '衝動買いストッパーをオフにしました' : `冷却期間を${coolDaysLabel(next)}にしました`);
+    } catch {
+      coolDays = prev;
+      renderCoolSelect();
+      render();
+      showToast('保存に失敗しました。通信環境を確認してください');
+    }
+  });
+  $('btn-cool-wait').addEventListener('click', waitPause);
+  $('btn-cool-proceed').addEventListener('click', proceedPause);
 
   $('btn-new').addEventListener('click', () => openEditor(null));
   $('btn-empty-new').addEventListener('click', () => openEditor(null));
@@ -1382,6 +1543,7 @@ function bindEvents(): void {
     [discardOverlay, () => closeOverlay(discardOverlay)],
     [confirmOverlay, () => { confirmAction = null; closeOverlay(confirmOverlay); }],
     [feedbackOverlay, () => closeOverlay(feedbackOverlay)],
+    [coolOverlay, waitPause],
   ];
   closers.forEach(([overlay, close]) => {
     overlay.addEventListener('click', (e) => {
